@@ -1,0 +1,140 @@
+/* chatbot.css: help assistant, shared by the dashboard and the chat page */
+
+.cb-btn {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 52px;
+  height: 52px;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: #c47b2b;
+  color: #fff;
+  font: 700 22px/1 "DM Sans", Arial, sans-serif;
+  cursor: pointer;
+  z-index: 999;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .25);
+  transform: none;
+  transition: background .15s;
+}
+.cb-btn:hover { background: #9a5c18; transform: none; }
+.cb-btn:focus-visible { outline: 3px solid rgba(196, 123, 43, .5); outline-offset: 3px; }
+
+.cb-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 84px;
+  width: 340px;
+  max-width: calc(100vw - 40px);
+  height: 460px;
+  max-height: calc(100vh - 110px);
+  display: none;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid #d8d2c4;
+  border-radius: 14px;
+  box-shadow: 0 12px 36px rgba(28, 26, 20, .25);
+  overflow: hidden;
+  z-index: 999;
+  font-family: "DM Sans", Arial, sans-serif;
+  font-size: 14px;
+  color: #1c1a14;
+}
+.cb-panel.open { display: flex; }
+
+/* on the chat page, sit above the Send button */
+.cb-btn.cb-raised   { bottom: 90px; }
+.cb-panel.cb-raised { bottom: 154px; }
+
+.cb-panel .cb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 10px 16px;
+  background: #f5f2eb;
+  border-bottom: 1px solid #d8d2c4;
+}
+.cb-panel .cb-title { font-weight: 700; font-size: 15px; color: #1c1a14; }
+
+.cb-panel .cb-close {
+  max-width: none;
+  margin: 0;
+  padding: 2px 8px;
+  border: none;
+  background: none;
+  color: #5c5548;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transform: none;
+}
+.cb-panel .cb-close:hover { color: #1c1a14; transform: none; }
+
+.cb-panel .cb-log {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cb-panel .cb-msg {
+  max-width: 88%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.cb-panel .cb-msg.user {
+  align-self: flex-end;
+  background: #9a5c18;
+  color: #fff;
+  border-bottom-right-radius: 4px;
+}
+.cb-panel .cb-msg.bot {
+  align-self: flex-start;
+  background: #f0ece2;
+  color: #1c1a14;
+  border-bottom-left-radius: 4px;
+}
+.cb-panel .cb-msg.thinking { color: #5c5548; font-style: italic; }
+
+.cb-panel .cb-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cb-panel .cb-chip {
+  max-width: none;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid #c47b2b;
+  border-radius: 999px;
+  background: #fff;
+  color: #7d4a12;
+  font: 500 13px "DM Sans", Arial, sans-serif;
+  cursor: pointer;
+  transform: none;
+}
+.cb-panel .cb-chip:hover { background: #f0d9b5; transform: none; }
+
+.cb-panel .cb-input {
+  display: block;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 13px 14px;
+  box-sizing: border-box;
+  border: none;
+  border-top: 1px solid #d8d2c4;
+  border-radius: 0;
+  background: #fff;
+  color: #1c1a14;
+  font: 14px "DM Sans", Arial, sans-serif;
+  outline: none;
+}
+.cb-panel .cb-input:focus { box-shadow: inset 0 0 0 2px rgba(196, 123, 43, .35); }

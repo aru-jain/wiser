@@ -1,3 +1,12 @@
-node_modules/
-dist/
-uploads/
+# Backend dependencies
+backend/node_modules/
+
+# Build output
+backend/dist/
+
+# Local uploads
+backend/uploads/
+
+# Environment variables
+backend/.env
+backend/.env.*

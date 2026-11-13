@@ -4,7 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>Wiser – Chat</title>
-  <link rel="stylesheet" href="chat.css" />
+  <link rel="stylesheet" href="css/chat.css" />
+  <link rel="stylesheet" href="css/chat-groups.css" />
+  <link rel="stylesheet" href="css/chatbot.css" />
   <script src="/socket.io/socket.io.js"></script>
 </head>
 <body>
@@ -17,19 +19,23 @@
   <aside id="sidebar">
     <div id="sidebar-header">
       <div class="brand">Wi<span>ser</span></div>
-      <div class="tagline">Learning together</div>
+            <div class="tagline">Learning together</div>
     </div>
-    <div class="sidebar-section-label">Channels</div>
+
+    <div id="friend-search-wrap">
+      <input id="friend-search" type="text" placeholder="Search friends to chat…" autocomplete="off" maxlength="30" />
+      <div id="friend-results"></div>
+    </div>
+
     <div id="conv-list">
-      <div class="conv-item active" data-target="global" id="conv-global">
-        <div class="conv-avatar" style="background:linear-gradient(135deg,#9a5c18,#c47b2b)">#</div>
-        <div class="conv-info">
-          <div class="conv-name">General</div>
-          <div class="conv-preview">Everyone</div>
-        </div>
+      <div class="sidebar-section-label section-label-row">
+        <span>Groups</span>
+        <button id="new-group-btn" title="New group">+</button>
       </div>
-      <div class="sidebar-section-label">Students</div>
+      <div id="group-list"></div>
+      <div class="sidebar-section-label">Friends online</div>
     </div>
+
     <div id="sidebar-footer">
       <div class="self-avatar" id="self-avatar">?</div>
       <div>
@@ -47,16 +53,20 @@
       <div id="chat-header-left">
         <div id="chat-header-avatar">#</div>
         <div>
-          <div id="chat-title">General</div>
-          <div id="chat-subtitle">Public channel · all students</div>
+          <div id="chat-title">Wiser</div>
+          <div id="chat-subtitle">Pick a group or a friend to start</div>
         </div>
       </div>
       <div id="header-actions">
-        <!-- Call buttons shown only in DM view -->
-        <button id="btn-audio-call" class="call-action-btn" title="Voice call" style="display:none">
+        <!-- Group-only buttons (hidden by CSS, shown by JS) -->
+        <button id="btn-add-member" class="call-action-btn" title="Add people to this group">＋</button>
+        <button id="btn-leave-group" class="call-action-btn" title="Leave this group">🚪</button>
+
+        <!-- DM-only call buttons -->
+        <button id="btn-audio-call" class="call-action-btn" title="Voice call">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 9.81 19.79 19.79 0 01.22 1.18 2 2 0 012.18 0h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 7.91a16 16 0 006.18 6.18l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>
         </button>
-        <button id="btn-video-call" class="call-action-btn" title="Video call" style="display:none">
+        <button id="btn-video-call" class="call-action-btn" title="Video call">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
         </button>
         <div id="online-badge">0 online</div>
@@ -95,25 +105,21 @@
      ACTIVE CALL OVERLAY
 ════════════════════════════════════════════════════════ -->
 <div id="call-overlay" class="call-overlay hidden">
-  <!-- Video elements -->
   <video id="remote-video" autoplay playsinline></video>
   <video id="local-video"  autoplay playsinline muted></video>
 
-  <!-- HUD -->
   <div class="call-hud">
     <div class="call-peer-name" id="call-peer-label">—</div>
     <div class="call-status"    id="call-status-label">Connecting…</div>
     <div class="call-timer"     id="call-timer-display">0:00</div>
   </div>
 
-  <!-- Controls -->
   <div class="call-controls">
     <button class="ctrl-btn" id="ctrl-mute"   title="Mute">🎙</button>
-    <button class="ctrl-btn" id="ctrl-video"  title="Toggle camera" style="display:none">📷</button>
+    <button class="ctrl-btn" id="ctrl-video"  title="Toggle camera">📷</button>
     <button class="ctrl-btn end" id="ctrl-end" title="End call">📵</button>
   </div>
 
-  <!-- Hidden audio for voice calls -->
   <audio id="remote-audio" autoplay></audio>
 </div>
 
@@ -121,19 +127,31 @@
 // ═══════════════════════════════════════════════════════════════
 //  AUTH & STATE
 // ═══════════════════════════════════════════════════════════════
-const userId   = localStorage.getItem('userId')   || 'anonymous';
+const userId   = localStorage.getItem('userId');
 const username = localStorage.getItem('username') || userId;
+const token    = localStorage.getItem('token');
 
-let activeTarget  = 'global';
+// No login (or an old session without a token) -> back to the login page
+if (!userId || !token) {
+  ['userId', 'username', 'token'].forEach(k => localStorage.removeItem(k));
+  window.location.replace('index.html');
+}
+
+let activeTarget  = null;      // 'group:<id>' or a friend's userId
 let onlineUserMap = {};
-const msgCache    = { global: [] };
+const msgCache    = {};
+const groupsById  = {};
 const usernameMap = {};
 usernameMap[userId] = username;
+let autoOpened = false;
+
+const isGroup   = t => typeof t === 'string' && t.startsWith('group:');
+const groupIdOf = t => t.slice(6);
 
 // ═══════════════════════════════════════════════════════════════
-//  SOCKET
+//  SOCKET (the server verifies the token, so identity can't be faked)
 // ═══════════════════════════════════════════════════════════════
-const socket = io();
+const socket = io({ auth: { token } });
 
 // ═══════════════════════════════════════════════════════════════
 //  DOM REFS
@@ -178,6 +196,38 @@ function avatarColor(name) {
   return `linear-gradient(135deg,${a},${b})`;
 }
 function displayName(uid) { return usernameMap[uid] || uid; }
+let followingList = [];            // [{ userId, username }] people you follow
+let followingIds  = new Set();
+const groupOnline = {};            // groupId -> number of members online
+
+async function loadFollowing() {
+  try {
+    const res = await fetch('/api/follow/following', { headers: { Authorization: 'Bearer ' + token } });
+    if (!res.ok) return;
+    const data = await res.json();
+    followingList = data.users;
+    followingIds  = new Set(data.users.map(u => u.userId));
+    data.users.forEach(u => { usernameMap[u.userId] = u.username; });
+    updateHeaderStatus();
+  } catch {}
+}
+
+function updateHeaderStatus() {
+  onlineBadge.classList.remove('is-offline');
+  if (!activeTarget) { onlineBadge.style.display = 'none'; return; }
+  onlineBadge.style.display = '';
+
+  if (isGroup(activeTarget)) {
+    onlineBadge.textContent = (groupOnline[groupIdOf(activeTarget)] ?? 0) + ' online';
+  } else if (onlineUserMap[activeTarget]) {
+    onlineBadge.textContent = 'Online';
+  } else if (followingIds.has(activeTarget)) {
+    onlineBadge.textContent = 'Offline';
+    onlineBadge.classList.add('is-offline');
+  } else {
+    onlineBadge.style.display = 'none';       // not followed, so status isn't shared
+  }
+}
 
 // ═══════════════════════════════════════════════════════════════
 //  WEBRTC CALLING
@@ -195,7 +245,6 @@ const ICE_CONFIG = {
   iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
 };
 
-// DOM for call UI
 const callModal       = document.getElementById('call-modal');
 const callModalAvatar = document.getElementById('call-modal-avatar');
 const callModalName   = document.getElementById('call-modal-name');
@@ -214,12 +263,10 @@ const ctrlMute        = document.getElementById('ctrl-mute');
 const ctrlVideo       = document.getElementById('ctrl-video');
 const ctrlEnd         = document.getElementById('ctrl-end');
 
-// Pending incoming offer (stored while user decides)
 let pendingOffer = null;
 
-// ── Initiate a call ─────────────────────────────────────────────────────────
 async function startCall(peerId, peerName, type) {
-  if (callPeer) return; // already in a call
+  if (callPeer) return;
   callPeer = peerId;
   callType = type;
 
@@ -246,10 +293,9 @@ async function startCall(peerId, peerName, type) {
 
   const offer = await pc.createOffer();
   await pc.setLocalDescription(offer);
-  socket.emit('call:offer', { to: peerId, from: userId, fromName: username, offer, callType: type });
+  socket.emit('call:offer', { to: peerId, offer, callType: type });
 }
 
-// ── Accept incoming call ────────────────────────────────────────────────────
 async function acceptCall() {
   if (!pendingOffer) return;
   const { from, fromName, offer, callType: type } = pendingOffer;
@@ -282,11 +328,10 @@ async function acceptCall() {
   await pc.setRemoteDescription(new RTCSessionDescription(offer));
   const answer = await pc.createAnswer();
   await pc.setLocalDescription(answer);
-  socket.emit('call:answer', { to: from, from: userId, answer });
+  socket.emit('call:answer', { to: from, answer });
   startCallTimer();
 }
 
-// ── Handle remote track ─────────────────────────────────────────────────────
 function handleRemoteTrack(e, type) {
   const stream = e.streams[0];
   if (type === 'video') {
@@ -296,10 +341,9 @@ function handleRemoteTrack(e, type) {
   }
 }
 
-// ── End / clean up call ─────────────────────────────────────────────────────
 function endCall(notify = true) {
   if (notify && callPeer) {
-    socket.emit('call:end', { to: callPeer, from: userId });
+    socket.emit('call:end', { to: callPeer });
   }
   if (pc) { pc.close(); pc = null; }
   if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
@@ -317,7 +361,6 @@ function endCall(notify = true) {
   hideCallModal();
 }
 
-// ── Timer ───────────────────────────────────────────────────────────────────
 function startCallTimer() {
   callSeconds = 0;
   callStatusLabel.textContent = 'Connected';
@@ -329,7 +372,6 @@ function startCallTimer() {
   }, 1000);
 }
 
-// ── UI helpers ───────────────────────────────────────────────────────────────
 function showCallOverlay(peerName, type, isAnswer) {
   callPeerLabel.textContent   = peerName;
   callStatusLabel.textContent = isAnswer ? 'Connected' : 'Calling…';
@@ -359,7 +401,6 @@ function showCallModal(from, fromName, type) {
 
 function hideCallModal() { callModal.classList.add('hidden'); }
 
-// ── Controls ─────────────────────────────────────────────────────────────────
 ctrlMute.addEventListener('click', () => {
   if (!localStream) return;
   muted = !muted;
@@ -380,7 +421,7 @@ ctrlEnd.addEventListener('click', () => endCall(true));
 
 btnReject.addEventListener('click', () => {
   if (pendingOffer) {
-    socket.emit('call:reject', { to: pendingOffer.from, from: userId });
+    socket.emit('call:reject', { to: pendingOffer.from });
     pendingOffer = null;
   }
   hideCallModal();
@@ -388,16 +429,12 @@ btnReject.addEventListener('click', () => {
 
 btnAccept.addEventListener('click', acceptCall);
 
-// ── Header call buttons ───────────────────────────────────────────────────────
+// Header call buttons (DM only)
 btnAudioCall.addEventListener('click', () => {
-  if (activeTarget !== 'global') {
-    startCall(activeTarget, displayName(activeTarget), 'audio');
-  }
+  if (activeTarget && !isGroup(activeTarget)) startCall(activeTarget, displayName(activeTarget), 'audio');
 });
 btnVideoCall.addEventListener('click', () => {
-  if (activeTarget !== 'global') {
-    startCall(activeTarget, displayName(activeTarget), 'video');
-  }
+  if (activeTarget && !isGroup(activeTarget)) startCall(activeTarget, displayName(activeTarget), 'video');
 });
 
 // ═══════════════════════════════════════════════════════════════
@@ -405,8 +442,7 @@ btnVideoCall.addEventListener('click', () => {
 // ═══════════════════════════════════════════════════════════════
 socket.on('call:incoming', ({ from, fromName, offer, callType: type }) => {
   if (callPeer) {
-    // Already in a call — auto-reject
-    socket.emit('call:reject', { to: from, from: userId });
+    socket.emit('call:reject', { to: from });
     return;
   }
   pendingOffer = { from, fromName, offer, callType: type };
@@ -414,7 +450,7 @@ socket.on('call:incoming', ({ from, fromName, offer, callType: type }) => {
   showCallModal(from, fromName, type);
 });
 
-socket.on('call:answered', async ({ from, answer }) => {
+socket.on('call:answered', async ({ answer }) => {
   if (!pc) return;
   await pc.setRemoteDescription(new RTCSessionDescription(answer));
   startCallTimer();
@@ -436,11 +472,8 @@ socket.on('call:rejected', () => {
 // ═══════════════════════════════════════════════════════════════
 function deleteMessage(msgId, scope) {
   if (!msgId) return;
-  if (scope === 'dm' || activeTarget !== 'global') {
-    socket.emit('chat:dm:delete', { msgId, userId });
-  } else {
-    socket.emit('chat:delete', { msgId, userId });
-  }
+  if (scope === 'group') socket.emit('group:delete', { msgId, groupId: groupIdOf(activeTarget) });
+  else socket.emit('chat:dm:delete', { msgId });
 }
 
 function buildAttachment(msg) {
@@ -458,8 +491,13 @@ function buildAttachment(msg) {
     return audio;
   }
   const a = document.createElement('a');
-  a.href = fileUrl; a.target = '_blank'; a.className = 'file-attachment';
-  a.innerHTML = `<span class="file-icon">📄</span><span>${originalName || 'Download file'}</span>`;
+  a.href = fileUrl; a.target = '_blank'; a.rel = 'noopener'; a.className = 'file-attachment';
+  const icon = document.createElement('span');
+  icon.className = 'file-icon';
+  icon.textContent = '📄';
+  const label = document.createElement('span');
+  label.textContent = originalName || 'Download file';   // textContent, not innerHTML
+  a.append(icon, label);
   return a;
 }
 
@@ -526,15 +564,18 @@ function switchTo(target, name) {
   const item = document.querySelector(`.conv-item[data-target="${target}"]`);
   if (item) item.classList.add('active');
 
-  const isDM = target !== 'global';
-  btnAudioCall.style.display = isDM ? 'flex' : 'none';
-  btnVideoCall.style.display = isDM ? 'flex' : 'none';
+  const group = isGroup(target);
+  btnAudioCall.style.display = group ? 'none' : 'flex';
+  btnVideoCall.style.display = group ? 'none' : 'flex';
+  document.getElementById('btn-add-member').style.display  = group ? 'flex' : 'none';
+  document.getElementById('btn-leave-group').style.display = group ? 'flex' : 'none';
 
-  if (!isDM) {
-    chatTitle.textContent = 'General';
-    chatSubtitle.textContent = 'Public channel · all students';
+  if (group) {
+    const g = groupsById[groupIdOf(target)];
+    chatTitle.textContent = name || (g && g.name) || 'Group';
+    chatSubtitle.textContent = g ? g.members.length + ' members' : 'Group';
     headerAvatar.textContent = '#';
-    headerAvatar.style.background = 'linear-gradient(135deg,#9a5c18,#c47b2b)';
+    headerAvatar.style.background = avatarColor(chatTitle.textContent);
   } else {
     chatTitle.textContent = name;
     chatSubtitle.innerHTML = `<span class="private-badge">🔒 Private</span>`;
@@ -544,14 +585,72 @@ function switchTo(target, name) {
 
   if (!msgCache[target]) {
     msgCache[target] = [];
-    socket.emit('chat:dm:history', { with: target });
+    if (group) socket.emit('group:history', { groupId: groupIdOf(target) });
+    else socket.emit('chat:dm:history', { with: target });
   }
   renderMessages(target);
+  updateHeaderStatus();
   inputEl.focus();
 }
 
+function resetView() {
+  activeTarget = null;
+  chatTitle.textContent = 'Wiser';
+  chatSubtitle.textContent = 'Pick a group or a friend to start';
+  headerAvatar.textContent = '#';
+  headerAvatar.style.background = 'linear-gradient(135deg,#9a5c18,#c47b2b)';
+  ['btn-add-member', 'btn-leave-group'].forEach(id => {
+    document.getElementById(id).style.display = 'none';
+  });
+  btnAudioCall.style.display = 'none';
+  btnVideoCall.style.display = 'none';
+
+  messagesEl.innerHTML = '';
+  const hint = document.createElement('div');
+  hint.className = 'msg system';
+  const b = document.createElement('div');
+  b.className = 'bubble';
+  b.textContent = 'Pick a group or a friend to start chatting. Use + to create a group.';
+  hint.appendChild(b);
+  messagesEl.appendChild(hint);
+  updateHeaderStatus();
+}
+
 // ═══════════════════════════════════════════════════════════════
-//  SIDEBAR USER LIST
+//  SIDEBAR: GROUPS
+// ═══════════════════════════════════════════════════════════════
+function renderGroups() {
+  const list = document.getElementById('group-list');
+  list.innerHTML = '';
+  Object.values(groupsById).forEach(g => {
+    const key  = 'group:' + g.id;
+    const item = document.createElement('div');
+    item.className = 'conv-item group-item' + (activeTarget === key ? ' active' : '');
+    item.dataset.target = key;
+
+    const av = document.createElement('div');
+    av.className = 'conv-avatar';
+    av.style.background = avatarColor(g.name);
+    av.textContent = '#';
+
+    const info   = document.createElement('div');
+    info.className = 'conv-info';
+    const nameEl = document.createElement('div');
+    nameEl.className = 'conv-name';
+    nameEl.textContent = g.name;
+    const sub = document.createElement('div');
+    sub.className = 'conv-preview';
+    sub.textContent = g.members.length + ' members';
+    info.append(nameEl, sub);
+
+    item.append(av, info);
+    item.addEventListener('click', () => switchTo(key, g.name));
+    list.appendChild(item);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SIDEBAR: FRIENDS ONLINE (only people you follow)
 // ═══════════════════════════════════════════════════════════════
 function rebuildUserList(users) {
   document.querySelectorAll('.conv-item.dm-user').forEach(el => el.remove());
@@ -562,18 +661,10 @@ function rebuildUserList(users) {
     if (uid === userId) return;
     usernameMap[uid] = uname;
 
-    const existing = document.querySelector(`.conv-item[data-target="${uid}"]`);
-    if (existing) {
-      const n = existing.querySelector('.conv-name');
-      if (n) n.textContent = uname;
-      return;
-    }
-
     const item = document.createElement('div');
-    item.className = 'conv-item dm-user';
+    item.className = 'conv-item dm-user' + (activeTarget === uid ? ' active' : '');
     item.dataset.target = uid;
 
-    // Avatar
     const av = document.createElement('div');
     av.className = 'conv-avatar';
     av.style.background = avatarColor(uname);
@@ -582,10 +673,8 @@ function rebuildUserList(users) {
     const dot = document.createElement('span');
     dot.className = 'status-dot';
     dot.id = `dot-${uid}`;
-    if (!onlineUserMap[uid]) dot.style.background = '#555';
     av.appendChild(dot);
 
-    // Info
     const info = document.createElement('div');
     info.className = 'conv-info';
 
@@ -600,7 +689,6 @@ function rebuildUserList(users) {
     info.appendChild(nameEl);
     info.appendChild(preview);
 
-    // Call buttons in sidebar row
     const callBtns = document.createElement('div');
     callBtns.className = 'sidebar-call-btns';
 
@@ -608,19 +696,13 @@ function rebuildUserList(users) {
     audioBtn.className = 'sidebar-call-btn';
     audioBtn.title = 'Voice call';
     audioBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 01-2.18 2 19.79 19.79 0 01-8.63-3.07A19.5 19.5 0 013.07 9.81 19.79 19.79 0 01.22 1.18 2 2 0 012.18 0h3a2 2 0 012 1.72c.127.96.361 1.903.7 2.81a2 2 0 01-.45 2.11L6.91 7.91a16 16 0 006.18 6.18l1.27-1.27a2 2 0 012.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0122 16.92z"/></svg>`;
-    audioBtn.addEventListener('click', e => {
-      e.stopPropagation();
-      startCall(uid, uname, 'audio');
-    });
+    audioBtn.addEventListener('click', e => { e.stopPropagation(); startCall(uid, uname, 'audio'); });
 
     const videoBtn = document.createElement('button');
     videoBtn.className = 'sidebar-call-btn';
     videoBtn.title = 'Video call';
     videoBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`;
-    videoBtn.addEventListener('click', e => {
-      e.stopPropagation();
-      startCall(uid, uname, 'video');
-    });
+    videoBtn.addEventListener('click', e => { e.stopPropagation(); startCall(uid, uname, 'video'); });
 
     callBtns.appendChild(audioBtn);
     callBtns.appendChild(videoBtn);
@@ -634,38 +716,39 @@ function rebuildUserList(users) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-//  FILE / VOICE UPLOAD
+//  SENDING: TEXT, FILES, VOICE
 // ═══════════════════════════════════════════════════════════════
+function emitMessage(payload) {
+  if (!activeTarget) return;
+  if (isGroup(activeTarget)) {
+    socket.emit('group:message', { groupId: groupIdOf(activeTarget), ...payload });
+  } else {
+    socket.emit('chat:dm', { to: activeTarget, ...payload });
+  }
+}
+
 async function uploadAndSend(file, mimeTypeOverride) {
+  if (!activeTarget) { alert('Open a group or a friend first.'); return; }
   const formData = new FormData();
   formData.append('file', file);
   let data;
   try {
-    const res = await fetch('http://localhost:3000/chat-upload', { method:'POST', body:formData });
+    const res = await fetch('/chat-upload', { method:'POST', body:formData });
     data = await res.json();
   } catch {
     alert('Upload failed.');
     return;
   }
-  const payload = {
+  emitMessage({
     fileUrl: data.url, mimeType: mimeTypeOverride || data.mimeType,
     originalName: data.originalName, text: '',
-  };
-  if (activeTarget === 'global') {
-    socket.emit('chat:message', { userId, ...payload });
-  } else {
-    socket.emit('chat:dm', { from: userId, to: activeTarget, ...payload });
-  }
+  });
 }
 
 function sendMessage() {
   const text = inputEl.value.trim();
-  if (!text) return;
-  if (activeTarget === 'global') {
-    socket.emit('chat:message', { userId, text });
-  } else {
-    socket.emit('chat:dm', { from: userId, to: activeTarget, text });
-  }
+  if (!text || !activeTarget) return;
+  emitMessage({ text });
   inputEl.value = '';
 }
 
@@ -737,33 +820,57 @@ voiceBtn.addEventListener('touchend',   e => { e.preventDefault(); stopRecording
 // ═══════════════════════════════════════════════════════════════
 //  SOCKET EVENTS — CHAT
 // ═══════════════════════════════════════════════════════════════
-socket.on('connect', () => socket.emit('chat:join', { userId, username }));
-
-socket.on('chat:history', history => {
-  msgCache['global'] = history.map(m => ({
-    _id: m._id, scope: 'global',
-    sender: m.userId, text: m.text, timestamp: m.timestamp,
-    fileUrl: m.fileUrl, mimeType: m.mimeType, originalName: m.originalName,
-  }));
-  if (activeTarget === 'global') renderMessages('global');
+socket.on('connect_error', err => {
+  if (err.message !== 'unauthorized' || !token) return;
+  alert('Your session expired. Please log in again.');
+  ['userId', 'username', 'token'].forEach(k => localStorage.removeItem(k));
+  window.location.replace('index.html');
 });
 
-socket.on('chat:message', msg => {
-  const entry = {
-    _id: msg._id, scope: 'global',
-    sender: msg.userId, text: msg.text, timestamp: msg.timestamp,
-    fileUrl: msg.fileUrl, mimeType: msg.mimeType, originalName: msg.originalName,
+function toEntry(m, scope) {
+  if (scope === 'group' && m.username) usernameMap[m.userId] = m.username;
+  return {
+    _id: m._id, scope,
+    sender: scope === 'group' ? m.userId : m.from,
+    text: m.text, timestamp: m.timestamp,
+    fileUrl: m.fileUrl, mimeType: m.mimeType, originalName: m.originalName,
   };
-  msgCache['global'].push(entry);
-  if (activeTarget === 'global') appendBubble(entry);
+}
+
+socket.on('groups:list', groups => {
+  Object.keys(groupsById).forEach(k => delete groupsById[k]);
+  groups.forEach(g => {
+    groupsById[g.id] = g;
+    g.members.forEach(m => { usernameMap[m.userId] = m.username; });
+  });
+  renderGroups();
+
+  if (isGroup(activeTarget)) {
+    const g = groupsById[groupIdOf(activeTarget)];
+    if (g) chatSubtitle.textContent = g.members.length + ' members';
+    else resetView();                       // you left, or were removed
+  } else if (!activeTarget && !autoOpened && groups.length) {
+    autoOpened = true;                      // open the first group on first load
+    switchTo('group:' + groups[0].id, groups[0].name);
+  }
+});
+
+socket.on('group:history', ({ groupId, messages }) => {
+  const key = 'group:' + groupId;
+  msgCache[key] = messages.map(m => toEntry(m, 'group'));
+  if (activeTarget === key) renderMessages(key);
+});
+
+socket.on('group:message', msg => {
+  const key   = 'group:' + msg.groupId;
+  const entry = toEntry(msg, 'group');
+  if (!msgCache[key]) return;               // history will include it when that group is opened
+  msgCache[key].push(entry);
+  if (activeTarget === key) appendBubble(entry);
 });
 
 socket.on('chat:dm:history', ({ with: peer, messages }) => {
-  msgCache[peer] = messages.map(m => ({
-    _id: m._id, scope: 'dm',
-    sender: m.from, text: m.text, timestamp: m.timestamp,
-    fileUrl: m.fileUrl, mimeType: m.mimeType, originalName: m.originalName,
-  }));
+  msgCache[peer] = messages.map(m => toEntry(m, 'dm'));
   if (activeTarget === peer) renderMessages(peer);
 });
 
@@ -790,18 +897,17 @@ socket.on('chat:users', users => {
     const uid = dot.id.replace('dot-','');
     dot.style.background = onlineUserMap[uid] ? 'var(--green)' : '#555';
   });
+  updateHeaderStatus();
 });
 
-socket.on('chat:online', count => { onlineBadge.textContent = `${count} online`; });
-
-socket.on('chat:notification', text => {
-  const entry = { system:true, text, timestamp:Date.now() };
-  msgCache['global'].push(entry);
-  if (activeTarget === 'global') appendBubble(entry);
+socket.on('groups:online', counts => {
+  Object.keys(groupOnline).forEach(k => delete groupOnline[k]);
+  Object.assign(groupOnline, counts);
+  updateHeaderStatus();
 });
 
-socket.on('chat:deleted', ({ msgId, scope, peer }) => {
-  const target = scope === 'global' ? 'global' : (peer || activeTarget);
+socket.on('chat:deleted', ({ msgId, scope, peer, groupId }) => {
+  const target = scope === 'group' ? 'group:' + groupId : (peer || activeTarget);
   if (msgCache[target]) msgCache[target] = msgCache[target].filter(m => m._id !== msgId);
   const el = document.querySelector(`.msg[data-msg-id="${msgId}"]`);
   if (el) {
@@ -813,7 +919,13 @@ socket.on('chat:deleted', ({ msgId, scope, peer }) => {
   }
 });
 
-document.getElementById('conv-global').addEventListener('click', () => switchTo('global','General'));
+// Initial empty state until a group or friend is opened
+resetView();
+loadFollowing();
 </script>
+<script src="js/search.js"></script>
+<script src="js/group.js"></script>
+<script src="js/friends.js"></script>
+<script src="js/chatbot.js"></script>
 </body>
 </html>

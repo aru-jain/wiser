@@ -1,8 +1,11 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Wiser</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/chatbot.css" />
   <style>
     /* ══════════════════════════════════════════════
        STORIES BAR
@@ -409,7 +412,8 @@
     #story-file-input { display: none; }
 
     /* ══════════════════════════════════════════════
-       SIDEBAR (profile)
+       SIDEBAR (profile): header on top, content scrolls,
+       Logout pinned to the bottom
     ══════════════════════════════════════════════ */
     #sidebar-overlay {
       display: none; position: fixed; inset: 0;
@@ -421,7 +425,8 @@
 
     #user-sidebar {
       position: fixed; top: 0; right: 0;
-      width: 300px; height: 100vh;
+      width: 300px;
+      height: 100vh; height: 100dvh;   /* dvh = the visible height on phones */
       background: var(--surface);
       border-left: 1.5px solid var(--border);
       box-shadow: -8px 0 32px rgba(28,26,20,0.14);
@@ -459,7 +464,7 @@
     .sidebar-username { font-family: 'Playfair Display', serif; font-size: 1.2rem; font-weight: 700; color: #fff; margin-bottom: 4px; word-break: break-all; }
     .sidebar-role { font-size: 0.78rem; color: rgba(255,255,255,0.75); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; }
 
-    .sidebar-body { flex: 1; padding: 24px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+    .sidebar-body { flex: 1; min-height: 0; padding: 24px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
     .sidebar-info-row { display: flex; align-items: center; gap: 12px; background: var(--surface-2); border: 1.5px solid var(--border); border-radius: var(--radius-sm); padding: 13px 16px; }
     .sidebar-info-row .info-icon { font-size: 1.2rem; flex-shrink: 0; }
     .sidebar-info-row .info-text { display: flex; flex-direction: column; gap: 2px; }
@@ -468,7 +473,8 @@
     .sidebar-nav-link { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface-2); text-decoration: none; color: var(--ink); font-size: 0.9rem; font-weight: 500; transition: all 0.18s; cursor: pointer; }
     .sidebar-nav-link:hover { background: #e8f4ee; border-color: var(--accent-2); color: var(--accent-2); }
     .sidebar-nav-link .nav-icon { font-size: 1.1rem; }
-    .sidebar-footer { padding: 16px 24px 28px; border-top: 1.5px solid var(--border); }
+
+    .sidebar-footer { flex-shrink: 0; padding: 16px 24px calc(20px + env(safe-area-inset-bottom)); border-top: 1.5px solid var(--border); }
     .sidebar-logout-btn { width: 100%; padding: 13px; background: #fdecea; color: var(--danger); border: 1.5px solid #f5c6c2; border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.18s; max-width: none; margin: 0; }
     .sidebar-logout-btn:hover { background: var(--danger); color: #fff; border-color: var(--danger); transform: none; }
 
@@ -521,6 +527,7 @@
     <div class="sidebar-username" id="sidebar-username">—</div>
     <div class="sidebar-role">Student</div>
   </div>
+
   <div class="sidebar-body">
     <div class="sidebar-info-row">
       <span class="info-icon">🪪</span>
@@ -529,17 +536,11 @@
         <span class="info-value" id="sidebar-username-val">—</span>
       </div>
     </div>
-    <div class="sidebar-info-row">
-      <span class="info-icon">🔑</span>
-      <div class="info-text">
-        <span class="info-label">User ID</span>
-        <span class="info-value" id="sidebar-userid-val" style="font-size:0.75rem;color:var(--ink-light)">—</span>
-      </div>
-    </div>
     <a href="chat.html" class="sidebar-nav-link">
       <span class="nav-icon">💬</span> Go to Chat
     </a>
   </div>
+
   <div class="sidebar-footer">
     <button class="sidebar-logout-btn" onclick="logout()">🚪 Logout</button>
   </div>
@@ -628,7 +629,7 @@
 <br>
 
 <input type="text" id="caption" placeholder="Enter caption"><br><br>
-<input type="file" id="image"><br><br>
+<input type="file" id="image" accept="image/*"><br><br>
 <button onclick="uploadPost()">Upload</button>
 
 <hr>
@@ -639,7 +640,23 @@
   const userId   = localStorage.getItem("userId");
   const username = localStorage.getItem("username") || userId;
 
-  if (!userId) window.location.href = "index.html";
+  // Sessions from before the JWT change have no token; send them back to log in
+  if (!userId || !localStorage.getItem("token")) {
+    localStorage.removeItem("userId");
+    localStorage.removeItem("username");
+    localStorage.removeItem("token");
+    window.location.href = "index.html";
+  }
+
+  // Escapes user-supplied text before it goes into innerHTML
+  const esc = s => String(s ?? '').replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  // Reads an error message out of a failed response (JSON {error} or plain text)
+  async function readError(res) {
+    const t = await res.text();
+    try { return JSON.parse(t).error || t; } catch { return t; }
+  }
 
   // ── Sidebar ───────────────────────────────────────────────────────────────
   function initials(name) {
@@ -651,7 +668,6 @@
   document.getElementById('sidebar-avatar').textContent       = initials(username);
   document.getElementById('sidebar-username').textContent     = username;
   document.getElementById('sidebar-username-val').textContent = username;
-  document.getElementById('sidebar-userid-val').textContent   = userId;
 
   function openSidebar()  {
     document.getElementById('user-sidebar').classList.add('open');
@@ -677,7 +693,7 @@
 
   // ── Load stories from server ──────────────────────────────────────────────
   async function loadStories() {
-    const res    = await fetch("http://localhost:3000/stories");
+    const res    = await fetch("/stories");
     const groups = await res.json();
     storyGroups  = groups;
     renderStoryBar(groups);
@@ -767,10 +783,10 @@
     const story   = group.stories[activeStory];
     if (!story)   { closeStoryModal(); return; }
 
-    // Header
-    document.getElementById('story-modal-avatar').textContent  = initials(group.username);
+    // Header (textContent is already safe, so no esc() here)
+    document.getElementById('story-modal-avatar').textContent   = initials(group.username);
     document.getElementById('story-modal-username').textContent = group.username;
-    document.getElementById('story-modal-time').textContent    = timeAgo(story.createdAt);
+    document.getElementById('story-modal-time').textContent     = timeAgo(story.createdAt);
 
     // Caption
     document.getElementById('story-caption').textContent = story.caption || '';
@@ -796,8 +812,8 @@
         const row = document.createElement('div');
         row.className = 'viewer-row';
         row.innerHTML = `
-          <div class="viewer-row-avatar">${initials(v.username)}</div>
-          <div class="viewer-row-name">${v.username}</div>
+          <div class="viewer-row-avatar">${esc(initials(v.username))}</div>
+          <div class="viewer-row-name">${esc(v.username)}</div>
         `;
         list.appendChild(row);
       });
@@ -896,7 +912,7 @@
   }
 
   async function markViewed(storyId) {
-    await fetch(`http://localhost:3000/story/view/${storyId}`, {
+    await fetch(`/story/view/${storyId}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId })
@@ -909,7 +925,7 @@
     if (!story) return;
     if (!confirm('Delete this story?')) return;
 
-    await fetch(`http://localhost:3000/story/${story._id}`, {
+    await fetch(`/story/${story._id}`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId })
@@ -969,13 +985,20 @@
     btn.textContent = 'Sharing…';
     btn.disabled    = true;
 
-    await fetch('http://localhost:3000/story', { method: 'POST', body: formData });
-
-    btn.textContent = 'Share Story';
-    btn.disabled    = false;
-
-    closeStoryUpload();
-    loadStories();
+    try {
+      const res = await fetch('/story', { method: 'POST', body: formData });
+      if (!res.ok) {
+        alert(await readError(res));
+        return;                       // keep the window open so they can pick another file
+      }
+      closeStoryUpload();
+      loadStories();
+    } catch {
+      alert('Upload failed. Please try again.');
+    } finally {
+      btn.textContent = 'Share Story';
+      btn.disabled    = false;
+    }
   }
 
   // ══════════════════════════════════════════════
@@ -991,25 +1014,43 @@
     formData.append("image",   file);
     formData.append("userId",  userId);
 
-    await fetch("http://localhost:3000/upload", { method: "POST", body: formData });
+    try {
+      const res = await fetch("/upload", { method: "POST", body: formData });
+      if (!res.ok) { alert(await readError(res)); return; }
+    } catch {
+      alert("Upload failed. Please try again.");
+      return;
+    }
+
+    document.getElementById("caption").value = "";
+    document.getElementById("image").value   = "";
     loadPosts();
   }
 
   async function loadPosts() {
-    const res   = await fetch("http://localhost:3000/posts");
+    const res = await fetch("/posts", {
+      headers: { Authorization: "Bearer " + localStorage.getItem("token") }
+    });
+    if (res.status === 401) { logout(); return; }
     const posts = await res.json();
 
     const container     = document.getElementById("postContainer");
     container.innerHTML = "";
+
+    if (!posts.length) {
+      container.innerHTML =
+        "<p>No posts yet. Use the 🔍 icon to find and follow people, and their posts will show up here.</p>";
+      return;
+    }
 
     posts.forEach(post => {
       const div     = document.createElement("div");
       const isOwner = post.userId === userId;
 
       div.innerHTML = `
-        <b>${post.username}</b><br>
-        <p>${post.caption}</p>
-        <img src="${post.imageUrl}" width="200"/><br>
+        <b>${esc(post.username)}</b><br>
+        <p>${esc(post.caption)}</p>
+        <img src="${esc(post.imageUrl)}" width="200"/><br>
         <button onclick="likePost('${post._id}')">❤️ ${post.likes}</button>
         ${isOwner ? `<button onclick="deletePost('${post._id}')">🗑 Delete Post</button>` : ""}
         <br><br>
@@ -1018,7 +1059,7 @@
         <div>
           ${post.comments.map((c, i) => {
             const canDelete = c.userId === userId || post.userId === userId;
-            return `<p><b>${c.username}</b>: ${c.text}
+            return `<p><b>${esc(c.username)}</b>: ${esc(c.text)}
               ${canDelete ? `<button onclick="deleteComment('${post._id}', ${i})">❌</button>` : ""}
             </p>`;
           }).join("")}
@@ -1029,7 +1070,7 @@
   }
 
   async function likePost(id) {
-    await fetch(`http://localhost:3000/like/${id}`, {
+    await fetch(`/like/${id}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId })
     });
@@ -1040,7 +1081,7 @@
     const input   = document.getElementById(`comment-${id}`);
     const comment = input.value;
     if (!comment) return;
-    await fetch(`http://localhost:3000/comment/${id}`, {
+    await fetch(`/comment/${id}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ comment, userId })
     });
@@ -1049,7 +1090,7 @@
   }
 
   async function deletePost(id) {
-    await fetch(`http://localhost:3000/post/${id}`, {
+    await fetch(`/post/${id}`, {
       method: "DELETE", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId })
     });
@@ -1057,7 +1098,7 @@
   }
 
   async function deleteComment(postId, index) {
-    await fetch(`http://localhost:3000/comment/${postId}/${index}`, {
+    await fetch(`/comment/${postId}/${index}`, {
       method: "DELETE", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ userId })
     });
@@ -1067,6 +1108,7 @@
   function logout() {
     localStorage.removeItem("userId");
     localStorage.removeItem("username");
+    localStorage.removeItem("token");
     window.location.href = "index.html";
   }
 
@@ -1074,6 +1116,7 @@
   loadStories();
   loadPosts();
 </script>
-
+<script src="js/people.js"></script>
+<script src="js/chatbot.js"></script>
 </body>
 </html>
