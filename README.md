@@ -220,10 +220,6 @@ All routes below `/api` and the feed require a `Authorization: Bearer <token>` h
 - Password reset by email
 - Automated tests and a CI pipeline
 
-## Author
-
-**Aru Jain**: [GitHub](https://github.com/aru-jain) · [LinkedIn](https://linkedin.com/in/aruujain)
-
 ## License
 
 Released under the MIT License. See `LICENSE` for details.
