@@ -7,7 +7,9 @@ import { User } from "../models/User";
 import { indexMessage, removeFromIndex } from "../services/messageSearch.service";
 import { groupsFor } from "../services/group.service";
 import { addSocket, removeSocket, emitToUser, broadcastPresence } from "./presence";
+import { readCursor, sliceCursorPage } from "../utils/cursor";
 
+const HISTORY_PAGE = 30;
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
 // only http(s) or same-site /uploads paths: blocks javascript: URLs
 const safeUrl = (v: unknown) => {
@@ -50,13 +52,20 @@ export function registerChatHandlers(socket: Socket) {
   });
 
   // ── Groups ────────────────────────────────────────────────────────────────
-  socket.on("group:history", async (p: any) => {
+    socket.on("group:history", async (p: any) => {
     try {
       const group = await memberOf(p?.groupId);
       if (!group) return;
 
-      const rows: any[] = await ChatMessage.find({ groupId: p.groupId })
-        .sort({ timestamp: -1 }).limit(50).lean();
+      const before = readCursor(p?.before);
+      if (before === null) return;                       // malformed cursor: ignore
+
+      const filter: any = { groupId: p.groupId };
+      if (before) filter._id = { $lt: before };
+
+      const found: any[] = await ChatMessage.find(filter)
+        .sort({ _id: -1 }).limit(HISTORY_PAGE + 1).lean();
+      const { data: rows, hasMore } = sliceCursorPage(found, HISTORY_PAGE);
 
       const ids = [...new Set(rows.map((m) => m.userId))];
       const users: any[] = await User.find({ _id: { $in: ids } }, { username: 1 }).lean();
@@ -66,6 +75,8 @@ export function registerChatHandlers(socket: Socket) {
 
       socket.emit("group:history", {
         groupId: p.groupId,
+        older: before !== undefined,                     // true = this is an "older messages" page
+        hasMore,
         messages: rows.reverse().map((m) => groupPayload(m, names.get(m.userId) ?? "Unknown")),
       });
     } catch (e) { log("group:history")(e); }
@@ -108,13 +119,27 @@ export function registerChatHandlers(socket: Socket) {
   });
 
   // ── Direct messages ───────────────────────────────────────────────────────
-  socket.on("chat:dm:history", async (p: any) => {
+    socket.on("chat:dm:history", async (p: any) => {
     try {
       const peer = p?.with;
       if (!isId(peer)) return;
-      const rows: any[] = await DmMessage.find({ participants: [me, peer].sort() })
-        .sort({ timestamp: -1 }).limit(100).lean();
-      socket.emit("chat:dm:history", { with: peer, messages: rows.reverse().map(dmPayload) });
+
+      const before = readCursor(p?.before);
+      if (before === null) return;
+
+      const filter: any = { participants: [me, peer].sort() };
+      if (before) filter._id = { $lt: before };
+
+      const found: any[] = await DmMessage.find(filter)
+        .sort({ _id: -1 }).limit(HISTORY_PAGE + 1).lean();
+      const { data: rows, hasMore } = sliceCursorPage(found, HISTORY_PAGE);
+
+      socket.emit("chat:dm:history", {
+        with: peer,
+        older: before !== undefined,
+        hasMore,
+        messages: rows.reverse().map(dmPayload),
+      });
     } catch (e) { log("dm:history")(e); }
   });
 

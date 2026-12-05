@@ -12,5 +12,6 @@ const dmSchema = new mongoose.Schema({
 });
 
 dmSchema.index({ participants: 1, timestamp: 1 });
+dmSchema.index({ participants: 1, _id: -1 });
 
 export const DmMessage = mongoose.model("DmMessage", dmSchema);

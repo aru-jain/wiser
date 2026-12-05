@@ -8,5 +8,7 @@ const postSchema = new mongoose.Schema({
   likedUsers: [String],
   comments:   [{ text: String, userId: String }],
 });
+postSchema.index({ userId: 1, _id: -1 });
+
 
 export const Post = mongoose.model("Post", postSchema);

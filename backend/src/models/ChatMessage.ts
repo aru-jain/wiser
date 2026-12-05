@@ -10,5 +10,7 @@ const chatMessageSchema = new mongoose.Schema({
   timestamp:    { type: Date, default: Date.now },
 });
 chatMessageSchema.index({ groupId: 1, timestamp: -1 });
+chatMessageSchema.index({ groupId: 1, _id: -1 });
+
 
 export const ChatMessage = mongoose.model("ChatMessage", chatMessageSchema);

@@ -4,7 +4,7 @@ import { User } from "../models/User";
 import mongoose from "mongoose";
 import { AuthedRequest } from "../middleware/auth.middleware";
 import { Follow } from "../models/Follow";
-
+import { readLimit, readCursor, sliceCursorPage } from "../utils/cursor";
 //const BASE_URL = process.env.BASE_URL || "http://localhost:3000";
 
 export const uploadPost = async (req: any, res: any) => {
@@ -21,23 +21,27 @@ export const uploadPost = async (req: any, res: any) => {
 
 export const getPosts = async (req: AuthedRequest, res: Response) => {
   const me = req.userId!;
+  const limit = readLimit(req.query.limit);              // default 10, max 50
+  const before = readCursor(req.query.before);
+  if (before === null) {
+    res.status(400).json({ error: "Invalid cursor" });
+    return;
+  }
 
   // authors = you + everyone you follow
-  const rows = await Follow.find({ followerId: me }, { followingId: 1 }).lean();
-  const authors = [me, ...rows.map((r) => r.followingId)];
+  const follows = await Follow.find({ followerId: me }, { followingId: 1 }).lean();
+  const filter: any = { userId: { $in: [me, ...follows.map((f) => f.followingId)] } };
+  if (before) filter._id = { $lt: new mongoose.Types.ObjectId(before) };
 
-  const posts: any[] = await Post.find({ userId: { $in: authors } })
-    .sort({ _id: -1 })
-    .limit(50)
-    .lean();
+  const found: any[] = await Post.find(filter).sort({ _id: -1 }).limit(limit + 1).lean();
+  const { data: posts, hasMore, nextCursor } = sliceCursorPage(found, limit);
 
-  // one user lookup for all post authors and commenters (replaces one query per post and comment)
+  // one user lookup for all authors and commenters on this page
   const ids = new Set<string>();
   posts.forEach((p) => {
     ids.add(p.userId);
     (p.comments ?? []).forEach((c: any) => ids.add(c.userId));
   });
-
   const users: any[] = await User.find(
     { _id: { $in: [...ids].filter((id) => mongoose.isValidObjectId(id)) } },
     { username: 1 }
@@ -46,8 +50,8 @@ export const getPosts = async (req: AuthedRequest, res: Response) => {
     users.map((u) => [u._id.toString(), u.username] as [string, string])
   );
 
-  res.json(
-    posts.map((p) => ({
+  res.json({
+    data: posts.map((p) => ({
       ...p,
       username: names.get(p.userId) ?? "Unknown",
       comments: (p.comments ?? []).map((c: any) => ({
@@ -55,8 +59,10 @@ export const getPosts = async (req: AuthedRequest, res: Response) => {
         userId: c.userId,
         username: names.get(c.userId) ?? "Unknown",
       })),
-    }))
-  );
+    })),
+    hasMore,
+    nextCursor,
+  });
 };
 
 export const likePost = async (req: any, res: any) => {
