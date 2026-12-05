@@ -635,6 +635,7 @@
 <hr>
 <h2>Posts</h2>
 <div id="postContainer"></div>
+<button id="loadMore" style="display:none" onclick="loadPosts({ more: true })">Load more</button>
 
 <script>
   const userId   = localStorage.getItem("userId");
@@ -1027,46 +1028,74 @@
     loadPosts();
   }
 
-  async function loadPosts() {
-    const res = await fetch("/posts", {
-      headers: { Authorization: "Bearer " + localStorage.getItem("token") }
-    });
-    if (res.status === 401) { logout(); return; }
-    const posts = await res.json();
+    let feedCursor = null;     // _id of the oldest post on screen (null = nothing older)
+  let feedLoaded = 0;
+  let feedBusy   = false;
 
-    const container     = document.getElementById("postContainer");
-    container.innerHTML = "";
+  function renderPost(post) {
+    const div     = document.createElement("div");
+    const isOwner = post.userId === userId;
 
-    if (!posts.length) {
-      container.innerHTML =
-        "<p>No posts yet. Use the 🔍 icon to find and follow people, and their posts will show up here.</p>";
-      return;
+    div.innerHTML = `
+      <b>${esc(post.username)}</b><br>
+      <p>${esc(post.caption)}</p>
+      <img src="${esc(post.imageUrl)}" width="200"/><br>
+      <button onclick="likePost('${post._id}')">❤️ ${post.likes}</button>
+      ${isOwner ? `<button onclick="deletePost('${post._id}')">🗑 Delete Post</button>` : ""}
+      <br><br>
+      <input id="comment-${post._id}" placeholder="Add comment"/>
+      <button onclick="addComment('${post._id}')">Comment</button>
+      <div>
+        ${post.comments.map((c, i) => {
+          const canDelete = c.userId === userId || post.userId === userId;
+          return `<p><b>${esc(c.username)}</b>: ${esc(c.text)}
+            ${canDelete ? `<button onclick="deleteComment('${post._id}', ${i})">❌</button>` : ""}
+          </p>`;
+        }).join("")}
+      </div><hr>`;
+    return div;
+  }
+
+  // loadPosts()               -> refresh from the top (keeps as many posts as are on screen, up to 50)
+  // loadPosts({ more: true }) -> append the next older page
+  async function loadPosts({ more = false } = {}) {
+    if (feedBusy) return;
+    feedBusy = true;
+    const btn = document.getElementById("loadMore");
+    if (more) { btn.disabled = true; btn.textContent = "Loading…"; }
+
+    try {
+      const params = new URLSearchParams({
+        limit: more ? 10 : Math.min(50, Math.max(10, feedLoaded)),
+      });
+      if (more && feedCursor) params.set("before", feedCursor);
+
+      const res = await fetch("/posts?" + params, {
+        headers: { Authorization: "Bearer " + localStorage.getItem("token") }
+      });
+      if (res.status === 401) { logout(); return; }
+      if (!res.ok) throw new Error(await readError(res));
+      const out = await res.json();
+
+      const container = document.getElementById("postContainer");
+      if (!more) { container.innerHTML = ""; feedLoaded = 0; }
+
+      out.data.forEach(p => container.appendChild(renderPost(p)));
+      feedLoaded += out.data.length;
+      feedCursor  = out.nextCursor;
+
+      if (!feedLoaded) {
+        container.innerHTML =
+          "<p>No posts yet. Use the 🔍 icon to find and follow people, and their posts will show up here.</p>";
+      }
+      btn.style.display = out.hasMore ? "block" : "none";
+    } catch (e) {
+      alert(e.message || "Could not load posts.");
+    } finally {
+      feedBusy = false;
+      btn.disabled = false;
+      btn.textContent = "Load more";
     }
-
-    posts.forEach(post => {
-      const div     = document.createElement("div");
-      const isOwner = post.userId === userId;
-
-      div.innerHTML = `
-        <b>${esc(post.username)}</b><br>
-        <p>${esc(post.caption)}</p>
-        <img src="${esc(post.imageUrl)}" width="200"/><br>
-        <button onclick="likePost('${post._id}')">❤️ ${post.likes}</button>
-        ${isOwner ? `<button onclick="deletePost('${post._id}')">🗑 Delete Post</button>` : ""}
-        <br><br>
-        <input id="comment-${post._id}" placeholder="Add comment"/>
-        <button onclick="addComment('${post._id}')">Comment</button>
-        <div>
-          ${post.comments.map((c, i) => {
-            const canDelete = c.userId === userId || post.userId === userId;
-            return `<p><b>${esc(c.username)}</b>: ${esc(c.text)}
-              ${canDelete ? `<button onclick="deleteComment('${post._id}', ${i})">❌</button>` : ""}
-            </p>`;
-          }).join("")}
-        </div><hr>`;
-
-      container.appendChild(div);
-    });
   }
 
   async function likePost(id) {

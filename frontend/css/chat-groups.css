@@ -310,7 +310,19 @@
 .fs-name   { font-size: .85rem; color: #ddd8cc; }
 .fs-status { font-size: .72rem; color: #a39a88; }
 .fs-empty  { padding: 12px; font-size: .8rem; color: #a39a88; }
-
+.load-older {
+  align-self: center;
+  margin: 4px 0 12px;
+  padding: 6px 14px;
+  border: 1px solid #d8d2c4;
+  border-radius: 999px;
+  background: #fff;
+  color: #5c5548;
+  font: 600 .8rem "DM Sans", system-ui, sans-serif;
+  cursor: pointer;
+}
+.load-older:hover:not(:disabled) { background: #f0d9b5; }
+.load-older:disabled { opacity: .6; cursor: default; }
 /* ── Header status badge ─────────────────────────────────────── */
 #online-badge.is-offline { color: #6b6456; }
 #online-badge.is-offline::before { background: #9e9a93; animation: none; }

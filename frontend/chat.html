@@ -141,6 +141,9 @@ let activeTarget  = null;      // 'group:<id>' or a friend's userId
 let onlineUserMap = {};
 const msgCache    = {};
 const groupsById  = {};
+const hasMoreHistory = {};      // conversation -> are there older messages on the server?
+const loadingOlder   = {};
+const historyLoaded  = new Set();   // conversations whose first page was requested
 const usernameMap = {};
 usernameMap[userId] = username;
 let autoOpened = false;
@@ -503,8 +506,43 @@ function buildAttachment(msg) {
 
 function renderMessages(target) {
   messagesEl.innerHTML = '';
+  if (hasMoreHistory[target]) messagesEl.appendChild(olderButton(target));
   (msgCache[target] || []).forEach(m => appendBubble(m, false));
   messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+function olderButton(target) {
+  const b = document.createElement('button');
+  b.className = 'load-older';
+  b.type = 'button';
+  b.textContent = 'Load older messages';
+  b.addEventListener('click', () => loadOlder(target, b));
+  return b;
+}
+
+function loadOlder(target, btn) {
+  const oldest = (msgCache[target] || [])[0];            // the cursor
+  if (!oldest || !oldest._id || loadingOlder[target]) return;
+
+  loadingOlder[target] = true;
+  btn.disabled = true;
+  btn.textContent = 'Loading…';
+  setTimeout(() => {                                     // never leave the button stuck
+    if (loadingOlder[target]) { loadingOlder[target] = false; btn.disabled = false; btn.textContent = 'Load older messages'; }
+  }, 8000);
+
+  if (isGroup(target)) socket.emit('group:history', { groupId: groupIdOf(target), before: oldest._id });
+  else                 socket.emit('chat:dm:history', { with: target, before: oldest._id });
+}
+
+// add an older page above the existing messages without making the screen jump
+function prependOlder(key, olderEntries) {
+  msgCache[key] = olderEntries.concat(msgCache[key] || []);
+  if (activeTarget !== key) return;
+  const prevHeight = messagesEl.scrollHeight;
+  const prevTop    = messagesEl.scrollTop;
+  renderMessages(key);
+  messagesEl.scrollTop = prevTop + (messagesEl.scrollHeight - prevHeight);
 }
 
 function appendBubble(msg, scroll = true) {
@@ -583,8 +621,9 @@ function switchTo(target, name) {
     headerAvatar.style.background = avatarColor(name);
   }
 
-  if (!msgCache[target]) {
-    msgCache[target] = [];
+  if (!msgCache[target]) msgCache[target] = [];
+  if (!historyLoaded.has(target)) {        // not msgCache: a live DM can create the cache before history is fetched
+    historyLoaded.add(target);
     if (group) socket.emit('group:history', { groupId: groupIdOf(target) });
     else socket.emit('chat:dm:history', { with: target });
   }
@@ -855,9 +894,13 @@ socket.on('groups:list', groups => {
   }
 });
 
-socket.on('group:history', ({ groupId, messages }) => {
+socket.on('group:history', ({ groupId, messages, hasMore, older }) => {
   const key = 'group:' + groupId;
-  msgCache[key] = messages.map(m => toEntry(m, 'group'));
+  const entries = messages.map(m => toEntry(m, 'group'));
+  hasMoreHistory[key] = !!hasMore;
+  loadingOlder[key] = false;
+  if (older) { prependOlder(key, entries); return; }
+  msgCache[key] = entries;
   if (activeTarget === key) renderMessages(key);
 });
 
@@ -869,8 +912,12 @@ socket.on('group:message', msg => {
   if (activeTarget === key) appendBubble(entry);
 });
 
-socket.on('chat:dm:history', ({ with: peer, messages }) => {
-  msgCache[peer] = messages.map(m => toEntry(m, 'dm'));
+socket.on('chat:dm:history', ({ with: peer, messages, hasMore, older }) => {
+  const entries = messages.map(m => toEntry(m, 'dm'));
+  hasMoreHistory[peer] = !!hasMore;
+  loadingOlder[peer] = false;
+  if (older) { prependOlder(peer, entries); return; }
+  msgCache[peer] = entries;
   if (activeTarget === peer) renderMessages(peer);
 });
 

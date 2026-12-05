@@ -231,7 +231,13 @@ body > hr {
   flex-direction: column;
   gap: 28px;
 }
-
+#loadMore {
+  margin: 24px auto 0; padding: 12px 28px;
+  background: var(--surface-2); color: var(--ink);
+  border: 1.5px solid var(--border); border-radius: 100px;
+  font-weight: 600; cursor: pointer;
+}
+#loadMore:disabled { opacity: .6; cursor: default; }
 /* ---- Individual Post Card ---- */
 #postContainer > div {
   background: var(--surface);
