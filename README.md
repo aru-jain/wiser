@@ -13,6 +13,7 @@
 ![Socket.IO](https://img.shields.io/badge/Socket.IO-010101?logo=socketdotio&logoColor=white)
 ![WebRTC](https://img.shields.io/badge/WebRTC-333333?logo=webrtc&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-DC382D?logo=redis&logoColor=white)
+[![CI/CD](https://github.com/aru-jain/wiser/actions/workflows/ci.yml/badge.svg)](https://github.com/aru-jain/wiser/actions/workflows/ci.yml)
 
 <!-- Add screenshots here, for example:
 ![Login](docs/login.png)
@@ -68,11 +69,16 @@ flowchart LR
 | Storage | Cloudinary |
 | Optional | Redis (ioredis, rate-limit-redis, Socket.IO Redis adapter) |
 | Hosting | Render (app), MongoDB Atlas (database) |
+| Testing | Node.js built-in test runner |
+| CI/CD | GitHub Actions, Render Deploy Hook |
 
 ## Project structure
 
 ```
 wiser/
+├── .github/
+│   └── workflows/
+│       └── ci.yml          # CI/CD pipeline
 ├── backend/
 │   ├── knowledge/          # help-bot documentation (wiser-help.md)
 │   ├── src/
@@ -86,6 +92,7 @@ wiser/
 │   │   ├── sockets/        # chat, calls, presence
 │   │   ├── utils/
 │   │   └── server.ts       # entry point
+│   ├── tests/              # unit and API tests
 │   ├── package.json
 │   └── tsconfig.json
 ├── frontend/
@@ -156,10 +163,39 @@ node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 | `npm start` | Run the compiled server |
 | `npm run ingest` | Re-embed the help-bot documents (run after editing `knowledge/`) |
 | `npm run reindex` | Build search embeddings for existing messages |
+| `npm run test:unit` | Run the unit tests (build first) |
+| `npm run test:api` | Run the API tests against a running server |
+
+## Testing
+
+Unit tests cover pagination helpers and the authentication middleware. API tests cover signup, login and access to the feed.
+
+```bash
+npm run build
+npm run test:unit
+
+npm start             # needs MongoDB and JWT_SECRET
+npm run test:api      # in a second terminal
+```
+
+The API tests create users, so point `MONGODB_URI` at a local or test database, never production. They use `http://localhost:3000` unless `TEST_URL` is set.
+
+## CI/CD pipeline
+
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request and on every push to `main`.
+
+```mermaid
+flowchart LR
+    A[Push or pull request] --> B[Install] --> C[Build and type-check] --> D[Unit tests] --> E[API tests with MongoDB]
+    E -- push to main only --> F[Deploy to Render]
+```
+
+- **CI:** installs dependencies, compiles the TypeScript, runs the unit tests, then starts the server against a temporary MongoDB container and runs the API tests.
+- **CD:** if every check passes on a push to `main`, the workflow calls the Render Deploy Hook. Pull requests are never deployed.
 
 ## API overview
 
-All routes below `/api` and the feed require a `Authorization: Bearer <token>` header unless noted.
+Protected routes expect an `Authorization: Bearer <token>` header. Post upload, likes, comments and deletes do not check it yet (see [Roadmap](#roadmap)).
 
 | Area | Endpoints |
 |---|---|
@@ -188,6 +224,7 @@ All routes below `/api` and the feed require a `Authorization: Bearer <token>` h
 - Uploads are limited by file type and size (10 MB), and links are validated before they are stored.
 - Rate limits protect login, search, follow and chatbot endpoints. They use Redis when configured and fall back to memory otherwise.
 - User-supplied text is escaped before it is rendered.
+- **Known limitation:** post upload, likes, comments and deletes still trust the user ID sent by the client.
 
 ## Deployment (Render and MongoDB Atlas)
 
@@ -203,6 +240,8 @@ All routes below `/api` and the feed require a `Authorization: Bearer <token>` h
 3. Add the environment variables from the table above. Set `NODE_ENV=production`.
 4. In MongoDB Atlas, allow access from your host under **Network Access**. Render's free tier has no fixed IP, so `0.0.0.0/0` is required.
 5. For Google sign-in, add your Render address to **Authorized JavaScript origins** in Google Cloud Console.
+6. For automatic deployment, copy the **Deploy Hook** URL from the Render service settings and set **Auto-Deploy** to **Off**.
+7. In GitHub, go to **Settings → Secrets and variables → Actions** and save the URL as `RENDER_DEPLOY_HOOK`.
 
 ## Troubleshooting
 
@@ -218,7 +257,7 @@ All routes below `/api` and the feed require a `Authorization: Bearer <token>` h
 - TURN server for calls between strict networks
 - Group video calls
 - Password reset by email
-- Automated tests and a CI pipeline
+- Broader test coverage (posts, groups, chat)
 
 ## License
 
