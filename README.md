@@ -243,22 +243,6 @@ Protected routes expect an `Authorization: Bearer <token>` header. Post upload, 
 6. For automatic deployment, copy the **Deploy Hook** URL from the Render service settings and set **Auto-Deploy** to **Off**.
 7. In GitHub, go to **Settings → Secrets and variables → Actions** and save the URL as `RENDER_DEPLOY_HOOK`.
 
-## Troubleshooting
-
-- **`querySrv ECONNREFUSED` when connecting to Atlas locally:** some networks block SRV DNS lookups. Use Atlas's standard `mongodb://host1,host2,host3/...` connection string instead of `mongodb+srv://`.
-- **Images or voice notes show broken links:** records saved before the move to Cloudinary hold old local URLs. Delete them from the database and upload again.
-- **Google button is missing:** `GOOGLE_CLIENT_ID` is not set, or your address is not listed under authorized origins.
-- **PowerShell fails installing `@socket.io/redis-adapter`:** quote the package name: `npm install "@socket.io/redis-adapter"`.
-
-## Roadmap
-
-- Move the remaining routes (likes, comments, deletes, story views) behind the JWT middleware
-- Show stories only from people you follow
-- TURN server for calls between strict networks
-- Group video calls
-- Password reset by email
-- Broader test coverage (posts, groups, chat)
-
 ## License
 
 Released under the MIT License. See `LICENSE` for details.
