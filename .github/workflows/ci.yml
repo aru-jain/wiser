@@ -17,12 +17,13 @@ jobs:
     env:
       MONGODB_URI: mongodb://localhost:27017/wiser
       JWT_SECRET: ci-test-secret
-    steps:
+        steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-            - run: npm run build
+      - run: npm ci
+      - run: npm run build
       - run: npm run test:unit
       - name: API tests
         run: |
