@@ -22,12 +22,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
-      - run: npm run build   # type-check and build
-      - name: Smoke test
+            - run: npm run build
+      - run: npm run test:unit
+      - name: API tests
         run: |
           node dist/server.js &
           curl --fail --retry 10 --retry-delay 2 --retry-connrefused http://localhost:3000/
+          npm run test:api
 
   deploy:
     needs: test

@@ -20,6 +20,7 @@ import { registerCallHandlers } from "./sockets/call.socket";
 import { createAdapter } from "@socket.io/redis-adapter";
 import { createAdapterClients } from "./config/redis";
 
+
 const app        = express();
 app.set("trust proxy", 1);   // Render sits behind a proxy; needed for rate limiting
 const port       = process.env.PORT || 3000;
